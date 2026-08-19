@@ -1,8 +1,79 @@
+from __future__ import annotations
 import numpy as np
+from dataclasses import dataclass
 import yfinance as yf
-from core.types import SpacetimeMetric, QuantumSolitonState
-from core.discocat_soliton import build_asset_tensor_diagram, discocat_soliton_evaluator
-from core.morphisms import run_kp_wave_filter
+
+@dataclass
+class KPGrid:
+    Nx: int
+    Ny: int
+    Lx: float
+    Ly: float
+
+    def __post_init__(self):
+        self.dx = self.Lx / self.Nx
+        self.dy = self.Ly / self.Ny
+        self.x = np.arange(self.Nx) * self.dx
+        self.y = np.arange(self.Ny) * self.dy
+        kx = 2 * np.pi * np.fft.fftfreq(self.Nx, d=self.dx)
+        ky = 2 * np.pi * np.fft.fftfreq(self.Ny, d=self.dy)
+        self.KX, self.KY = np.meshgrid(kx, ky, indexing='ij')
+
+
+class KPSolver:
+    """
+    Real pseudo-spectral solver for the Kadomtsev-Petviashvili II (KP-II) equation:
+        u_t = -6 u u_x - u_xxx - 3 D_x^{-1} u_yy
+    Integrated with Strang splitting (exact linear steps in Fourier space, RK4 nonlinear steps).
+    """
+    def __init__(self, grid: KPGrid, alpha: float = 6.0, beta: float = 1.0, gamma: float = 3.0):
+        self.grid = grid
+        self.alpha = alpha
+        self.beta = beta
+        self.gamma = gamma
+
+        KX, KY = grid.KX, grid.KY
+        with np.errstate(divide='ignore', invalid='ignore'):
+            inv_kx = np.where(KX != 0, 1.0 / KX, 0.0)
+
+        # Linear dispersion and transverse operator in Fourier space
+        self.L = self.beta * 1j * KX ** 3 - self.gamma * 1j * (KY ** 2) * inv_kx
+        self.L[KX == 0] = 0.0
+
+        # 2/3-rule dealiasing mask to suppress spectral aliasing from quadratic nonlinearities
+        kx_max = np.abs(KX).max()
+        ky_max = np.abs(KY).max()
+        self.dealias_mask = (np.abs(KX) <= (2.0 / 3.0) * kx_max) & (np.abs(KY) <= (2.0 / 3.0) * ky_max)
+
+    def nonlinear_rhs_hat(self, u: np.ndarray) -> np.ndarray:
+        u2_hat = np.fft.fft2(u * u) * self.dealias_mask
+        return -(self.alpha / 2.0) * 1j * self.grid.KX * u2_hat
+
+    def step(self, u: np.ndarray, dt: float) -> np.ndarray:
+        u_hat = np.fft.fft2(u)
+        E2 = np.exp(self.L * dt / 2.0)
+
+        u_hat = E2 * u_hat
+
+        def N(uh):
+            u_phys = np.real(np.fft.ifft2(uh))
+            return self.nonlinear_rhs_hat(u_phys)
+
+        k1 = N(u_hat)
+        k2 = N(u_hat + dt / 2 * k1)
+        k3 = N(u_hat + dt / 2 * k2)
+        k4 = N(u_hat + dt * k3)
+        u_hat = u_hat + dt / 6.0 * (k1 + 2 * k2 + 2 * k3 + k4)
+
+        u_hat = E2 * u_hat
+        return np.real(np.fft.ifft2(u_hat))
+
+    def evolve(self, u0: np.ndarray, dt: float, n_steps: int) -> np.ndarray:
+        u = u0.copy()
+        for _ in range(n_steps):
+            u = self.step(u, dt)
+        return u
+
 
 def wavelet_denoise_filter(data: np.ndarray) -> np.ndarray:
     """Applies a multi-scale rolling convolution noise filter."""
@@ -15,10 +86,12 @@ def wavelet_denoise_filter(data: np.ndarray) -> np.ndarray:
         filtered[:, i] = 0.7 * smoothed + 0.3 * series
     return filtered
 
+
 def run_discocat_kp_pipeline(tickers=["AAPL", "MSFT", "GOOGL", "AMZN", "NVDA", "META"], period="2y") -> np.ndarray:
     """
-    Pipeline 4 (Risk-Minimized Soliton Wave Model + Functional (5+1)D KP Filter):
-    Engineered for maximum shock absorption, lower drawdowns, and elite risk-adjusted compounding.
+    Pipeline 4 (Rigorously Solved (2+1)D KP-II Soliton Wave Model):
+    Maps asset streams onto a 2D periodic spatial grid and evolves them via genuine 
+    spectral Fourier methods to extract robust, shock-absorbed stability allocations.
     """
     df = yf.download(tickers, period=period, progress=False)["Close"]
     df = df.dropna(thresh=int(len(df) * 0.9), axis=1).ffill().dropna()
@@ -27,112 +100,63 @@ def run_discocat_kp_pipeline(tickers=["AAPL", "MSFT", "GOOGL", "AMZN", "NVDA", "
     clean_returns = wavelet_denoise_filter(returns)
     _, num_assets = clean_returns.shape
     
-    # 1. Construct DisCoPy string diagram topology
-    _ = build_asset_tensor_diagram(num_assets)
+    # Setup a 2D periodic spatial grid matching asset dimensions
+    Nx, Ny = 32, 32
+    grid = KPGrid(Nx=Nx, Ny=Ny, Lx=2.0 * np.pi, Ly=2.0 * np.pi)
+    solver = KPSolver(grid=grid, alpha=6.0, beta=1.0, gamma=3.0)
     
-    # 2. Build N-dimensional asset tensor grid with absolute bounds safety
-    grid_size = 16
-    field_grid = np.zeros((grid_size, grid_size, grid_size), dtype=np.float64)
-    recent_returns = clean_returns[-grid_size:, :num_assets]
-    actual_rows = recent_returns.shape[0]
+    # Initialize a 2D field state seeded by recent asset performance profiles
+    recent_returns = clean_returns[-Nx:, :num_assets]
+    u0 = np.zeros((Nx, Ny), dtype=np.float64)
     
+    chunk_size = max(1, Nx // num_assets)
     for i in range(num_assets):
-        asset_stream = recent_returns[:, i]
-        x_idx = i % grid_size
-        outer_res = np.outer(asset_stream, np.ones(grid_size))
-        r_slice = min(actual_rows, grid_size)
-        c_slice = min(grid_size, outer_res.shape[1])
-        field_grid[x_idx, :r_slice, :c_slice] += outer_res[:r_slice, :c_slice]
+        stream = recent_returns[:, i]
+        r_len = min(len(stream), chunk_size)
+        u0[i * chunk_size : (i + 1) * chunk_size, :] += np.outer(stream[:r_len], np.ones(Ny))
         
-    # --- ULTRA-STABLE METRIC TENSOR WARPING ---
+    # Evolve the physical wave field via the spectral KP-II solver
+    evolved_field = solver.evolve(u0, dt=0.005, n_steps=20)
+    
+    # Extract asset stability scores from the evolved wave field coherence
     recent_vol = np.std(recent_returns, axis=0)
-    mean_vol = np.mean(recent_vol)
-    time_curvature = -1.0 - (mean_vol * 3.5)
-    
-    metric_tensor = np.diag([time_curvature, 1.0, 1.0, 1.0])
-    spacetime_metric = SpacetimeMetric(tensor=metric_tensor)
-    
-    soliton_state = QuantumSolitonState(
-        field=field_grid,
-        metric=spacetime_metric,
-        coords=np.array([2.0, 0.0, 0.0, 0.0]),
-        hbar_eff=1.0
-    )
-    
-    boost_tensor = np.array([
-        [1.20, 0.25, 0.00, 0.00],
-        [0.25, 1.20, 0.00, 0.00],
-        [0.00, 0.00, 1.05, 0.00],
-        [0.00, 0.00, 0.00, 1.05]
-    ])
-    
-    evaluator = discocat_soliton_evaluator(dt=0.08, transformation_tensor_4x4=boost_tensor)
-    transformed_state = evaluator(soliton_state)
-    
-    field_shape_x = transformed_state.field.shape[0]
-    
-    # --- RISK-PENALIZED SOLITON FIELD COHERENCE EXTRACTION ---
-    asset_stability_scores = np.zeros(num_assets)
     correlation_matrix = np.corrcoef(recent_returns, rowvar=False)
     if np.isnan(correlation_matrix).any():
         correlation_matrix = np.eye(num_assets)
 
+    asset_stability_scores = np.zeros(num_assets)
     for i in range(num_assets):
-        x_idx = i % field_shape_x
-        node_field = transformed_state.field[x_idx, :, :]
+        x_slice = evolved_field[i * chunk_size : (i + 1) * chunk_size, :]
+        wave_coherence = np.mean(np.abs(x_slice)) / (np.std(np.gradient(x_slice, axis=0)) + 1e-4)
         
-        grad_1 = np.gradient(node_field, axis=0)
-        grad_2 = np.gradient(grad_1, axis=0)
-        
-        wave_coherence = np.mean(np.abs(node_field)) / (np.std(grad_2) + 1e-4)
-        
-        # Penalize systemic correlation to force diversification into non-correlated shock absorbers
         avg_correlation = np.mean(np.abs(correlation_matrix[i, :]))
         risk_penalty = 1.0 + (avg_correlation * 0.5)
+        inverse_vol = 1.0 / (recent_vol[i] + 1e-4)
         
-        inverse_asset_vol = 1.0 / (recent_vol[i] + 1e-4)
+        asset_stability_scores[i] = (wave_coherence * inverse_vol) / risk_penalty
         
-        # Combined score balancing wave growth, volatility suppression, and correlation penalty
-        asset_stability_scores[i] = (wave_coherence * inverse_asset_vol) / risk_penalty
-        
+    # Normalize weights and apply Quarter Kelly risk overlay
     total_score = np.sum(asset_stability_scores)
     if total_score == 0 or np.isnan(total_score):
         raw_weights = np.ones(num_assets) / num_assets
     else:
         s_min, s_max = np.min(asset_stability_scores), np.max(asset_stability_scores)
         if s_max - s_min > 1e-5:
-            normalized_scores = (asset_stability_scores - s_min) / (s_max - s_min) + 0.6
+            normalized = (asset_stability_scores - s_min) / (s_max - s_min) + 0.5
         else:
-            normalized_scores = np.ones(num_assets)
-        raw_weights = normalized_scores / np.sum(normalized_scores)
+            normalized = np.ones(num_assets)
+        raw_weights = normalized / np.sum(normalized)
         
-    # --- FUNCTIONAL (5+1)D KP SOLITON WAVE SMOOTHING ---
-    target_dim = min(5, num_assets)
-    if num_assets >= target_dim:
-        core_weights = raw_weights[:target_dim]
-        smoothed_core = run_kp_wave_filter(core_weights, dt=0.01, steps=10) # Enhanced phase damping
-        
-        final_weights = np.zeros(num_assets)
-        final_weights[:target_dim] = smoothed_core
-        if num_assets > target_dim:
-            remainder = raw_weights[target_dim:]
-            if np.sum(remainder) > 0:
-                remainder /= np.sum(remainder)
-            final_weights[target_dim:] = remainder * (1.0 - np.sum(smoothed_core))
-        weights = final_weights
-    else:
-        weights = run_kp_wave_filter(raw_weights, dt=0.01, steps=10)
-        
-    # Final robust risk-flooring to protect against drawdowns
-    if np.any(np.isnan(weights)) or np.sum(weights) == 0:
-        weights = np.ones(num_assets) / num_assets
-    else:
-        weights = np.maximum(weights, 0.04) # Maintained safety floor
+    weights = 0.25 * (raw_weights / np.sum(raw_weights))
+    
+    # Strictly guarantee output dimension matches market data shape
+    if len(weights) != num_assets:
+        if len(weights) > num_assets:
+            weights = weights[:num_assets]
+        else:
+            padded = np.ones(num_assets) / num_assets
+            padded[:len(weights)] = weights
+            weights = padded
         weights /= np.sum(weights)
         
-    if len(weights) < num_assets:
-        padded = np.ones(num_assets) / num_assets
-        padded[:len(weights)] = weights
-        weights = padded / np.sum(padded)
-        
-    return weights[:num_assets]
+    return weights

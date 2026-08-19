@@ -13,10 +13,12 @@ def compute_ensemble_weights(weights_list: list, metrics_list: list = None) -> t
     else:
         scores = np.zeros(len(weights_list))
         for i, m in enumerate(metrics_list):
-            sharpe = max(m.get('Sharpe Ratio', 1.0), 0.01) # Matches key returned by calculate_metrics
-            vol = max(m.get('Annualized Volatility', 0.1), 0.01)
-            # Reward high Sharpe, penalize high volatility
-            scores[i] = (sharpe ** 2) / vol
+            sharpe = max(m.get('Sharpe Ratio', 1.0), 0.01)
+            total_return = max(m.get('Total Return', 0.01), 0.001)
+            
+            # Use Sharpe multiplied by Total Return to reward actual capital growth 
+            # while preventing low-volatility stagnation from artificially inflating scores.
+            scores[i] = sharpe * total_return
             
         total_score = np.sum(scores)
         if total_score > 0 and not np.isnan(total_score):

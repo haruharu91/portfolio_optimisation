@@ -26,12 +26,12 @@ def load_real_world_data(tickers=["AAPL", "MSFT", "GOOGL", "AMZN", "NVDA", "META
     print(f"[*] Downloading market data for: {tickers} (Period: {period})...")
     df = yf.download(tickers, period=period, progress=False)["Close"]
     
-    # Clean and forward-fill any missing data gaps
+    # Clean and forward-fill any missing data gaps (drops columns if missing too much data)
     df = df.dropna(thresh=int(len(df) * 0.9), axis=1).ffill().dropna()
     
     # Convert prices to daily fractional returns matrix
     returns_df = df.pct_change().dropna()
-    return returns_df.to_numpy()
+    return returns_df.to_numpy(), list(returns_df.columns)
 
 
 def generate_synthetic_market_data(num_assets=6, num_periods=504, seed=42):
@@ -64,13 +64,15 @@ if __name__ == "__main__":
     if USE_SYNTHETIC:
         print(" -> Generating synthetic matrix streams...")
         market_data = generate_synthetic_market_data(num_assets=6, num_periods=504)
+        active_tickers = tickers_list[:market_data.shape[1]]
     else:
         try:
-            market_data = load_real_world_data(tickers=tickers_list)
-            print(f" -> Real-world dataset loaded successfully. Shape: {market_data.shape}")
+            market_data, active_tickers = load_real_world_data(tickers=tickers_list)
+            print(f" -> Real-world dataset loaded successfully. Shape: {market_data.shape} | Active Tickers: {active_tickers}")
         except Exception as e:
             print(f" [!] Error fetching real data: {e}. Falling back to synthetic generator.")
             market_data = generate_synthetic_market_data(num_assets=6, num_periods=504)
+            active_tickers = tickers_list[:market_data.shape[1]]
 
     # Step 2: Pipeline 1 Execution
     print_header("Running Pipeline 1: Wavelet Denoising + Genetic Swarm")
@@ -105,13 +107,13 @@ if __name__ == "__main__":
     metrics_p3 = calculate_metrics(weights_p3, market_data)
     print(f" -> Pipeline 3 executed in {p3_time:.4f} seconds.")
 
-    # Step 5: Pipeline 4 Execution ((3+1)D KP Relativistic Soliton Model)
-    print_header("Running Pipeline 4: (3+1)D KP Relativistic Soliton Wave Model")
-    simulate_progress("Mapping yfinance asset streams into 3D spacetime tensor grid")
-    simulate_progress("Evolving field via Kadomtsev-Petviashvili operator & Lorentz transforms")
+    # Step 5: Pipeline 4 Execution ((2+1)D KP-II Spectral Soliton Model)
+    print_header("Running Pipeline 4: (2+1)D KP-II Spectral Soliton Wave Model")
+    simulate_progress("Mapping asset streams onto 2D periodic spatial grid")
+    simulate_progress("Evolving field via Fourier pseudo-spectral Strang/RK4 solver")
     
     start_time = time.time()
-    weights_p4 = optimize_pipeline_4(tickers=tickers_list)
+    weights_p4 = optimize_pipeline_4(tickers=active_tickers)
     p4_time = time.time() - start_time
     metrics_p4 = calculate_metrics(weights_p4, market_data)
     print(f" -> Pipeline 4 executed in {p4_time:.4f} seconds.")
