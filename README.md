@@ -22,11 +22,12 @@ This repository departs from traditional mean-variance optimization by implement
 ## 📁 Repository Structure
 
 ```text
+├── app.py               # Interactive Streamlit web dashboard & visual interface
 ├── main.py              # Orchestration engine, data stream loading, and dashboard reporting
 ├── pipelines.py         # Pipeline execution wrappers and metric evaluation logic
 ├── kp_pipeline.py       # Rigorous (2+1)D KP-II pseudo-spectral solver and field mapper
 ├── ensemble.py          # Performance-proportional ensemble blending engine
-└── requirements.txt     # Core dependencies (numpy, pandas, yfinance)
+└── requirements.txt     # Core dependencies (numpy, pandas, yfinance, streamlit, plotly)
 
 ```
 
@@ -50,23 +51,32 @@ Running live historical market streams via `yfinance` produces a robust multi-st
 
 ### Prerequisites
 
-Ensure you have Python 3.10+ installed along with the required scientific computing libraries:
+Ensure you have Python 3.10+ installed along with the required scientific computing and dashboard libraries:
 
 ```bash
-pip install numpy pandas yfinance
+pip install numpy pandas yfinance streamlit plotly
 
 ```
 
 ### Execution
 
-Run the orchestration engine directly to fetch live market streams, execute all four pipelines, run the ensemble synthesis, and output the comparative performance metrics:
+**Option A: Run via Web Dashboard (Recommended)**
+Launch the interactive Streamlit interface to view real-time metrics, comparative bar charts, and ensemble-scaled pie charts:
+
+```bash
+streamlit run app.py
+
+```
+
+**Option B: Run via Command Line**
+Execute the orchestration engine directly to fetch live market streams, run all four pipelines, and print the terminal dashboard:
 
 ```bash
 python main.py
 
 ```
 
-To use synthetic market data instead of live `yfinance` feeds, toggle `USE_SYNTHETIC = True` at the top of `main.py`.
+To use synthetic market data instead of live `yfinance` feeds, toggle `USE_SYNTHETIC = True` at the top of `main.py` or check the configuration panel inside `app.py`.
 
 ---
 
