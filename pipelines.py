@@ -1,5 +1,8 @@
 import numpy as np
 
+# Pipeline 4: DisCoCat + KP Field Evolution + Metric Pullbacks (Advanced)
+from kp_pipeline import run_discocat_kp_pipeline as optimize_pipeline_4
+
 def wavelet_proxy_denoise(returns: np.ndarray) -> np.ndarray:
     """Applies a multi-scale rolling convolution smoothing functioning as a wavelet proxy filter."""
     kernel_size = 5
