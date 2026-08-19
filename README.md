@@ -9,13 +9,13 @@ A high-performance, mathematically rigorous quantitative portfolio management en
 This repository departs from traditional mean-variance optimization by implementing four distinct mathematical pipelines, unified through a performance-weighted ensemble framework:
 
 1. **Pipeline 1: Wavelet Denoising + Evolutionary Genetic Swarm**
-   * *Mechanism:* Multi-scale rolling convolution noise filtering combined with an evolutionary meta-heuristic optimizer maximizing non-linear Sharpe ratio trajectories.[cite: 2]
+   * *Mechanism:* Multi-scale rolling convolution noise filtering combined with an evolutionary meta-heuristic optimizer maximizing non-linear Sharpe ratio trajectories.
 2. **Pipeline 2: Random Matrix Theory (RMT) + Conic Optimization**
-   * *Mechanism:* Filters out random noise eigenvalues from the asset correlation structure via the Marchenko-Pastur theorem, passing cleaned covariance matrices into conic risk allocation solvers.[cite: 2]
+   * *Mechanism:* Filters out random noise eigenvalues from the asset correlation structure via the Marchenko-Pastur theorem, passing cleaned covariance matrices into conic risk allocation solvers.
 3. **Pipeline 3: Discrete Wavelet Transform (DWT) + Hierarchical Risk Parity (HRP)**
-   * *Mechanism:* Decomposes asset time-series across frequency sub-bands, constructs graph distance matrices, and applies recursive bisection clustering to build shock-resistant allocations.[cite: 2]
+   * *Mechanism:* Decomposes asset time-series across frequency sub-bands, constructs graph distance matrices, and applies recursive bisection clustering to build shock-resistant allocations.
 4. **Pipeline 4: Dual (2+1)D Kadomtsev-Petviashvili (KP-II & KP-I) Spectral Soliton Model**
-   * *Mechanism:* Representing a pioneering application in econophysics, this pipeline maps multi-asset return streams onto a 2D periodic spatial grid[cite: 2] and evolves the underlying fluid-financial field using a dual-regime Fourier pseudo-spectral solver. It runs parallel sign variations—evaluating KP-II for trend persistence (+gamma) and KP-I for transverse instability/crash-focusing detection (-gamma)—yielding a robust alternating-sign series stability score.
+   * *Mechanism:* Representing a pioneering application in econophysics, this pipeline maps multi-asset return streams onto a 2D periodic spatial grid and evolves the underlying fluid-financial field using a dual-regime Fourier pseudo-spectral solver. It runs parallel sign variations—evaluating KP-II for trend persistence (+gamma) and KP-I for transverse instability/crash-focusing detection (-gamma)—yielding a robust alternating-sign series stability score.
 
 ---
 
